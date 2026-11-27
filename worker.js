@@ -3,7 +3,12 @@ const files = __SHELL_FILES__.map((file) => new URL(file, root).href);
 const prefix = 'monexus-mobile:' + root + ':';
 const cacheName = prefix + '__BUILD__';
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll(files)));
+  event.waitUntil(
+    caches
+      .open(cacheName)
+      .then((cache) => cache.addAll(files))
+      .then(() => self.skipWaiting()),
+  );
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -37,11 +42,12 @@ self.addEventListener('fetch', (event) => {
 });
 self.addEventListener('push', (event) => {
   const data = event.data?.json()?.data;
-  if (!data || !['call', 'messages', 'github'].includes(data.kind)) return;
+  if (!data || !['call', 'messages', 'github', 'test'].includes(data.kind)) return;
   const title = {
     call: 'Incoming Monexus call',
     messages: 'New Monexus message',
     github: 'GitHub activity',
+    test: 'Monexus phone alerts are working',
   }[data.kind];
   event.waitUntil(
     (async () => {

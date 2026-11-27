@@ -30,6 +30,7 @@ import {
 import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions';
 import { events, mobileEvent } from './model.mjs';
 import { pushOwner } from './device-binding.mjs';
+import { installedPhone, serverKeyBytes, subscribeFromTap } from './phone-alerts.mjs';
 
 const env = import.meta.env;
 const project = env.VITE_FIREBASE_PROJECT_ID;
@@ -83,88 +84,135 @@ export function watchMember(uid, update, fail) {
   );
 }
 export const signout = () => signOut(auth);
-export const pushReady = Boolean(env.VITE_FIREBASE_VAPID_KEY);
 const subscriptionKey = 'monexus-mobile:push';
+const deviceKey = subscriptionKey + ':id';
+const deviceCall = async (data) =>
+  (await httpsCallable(fn, 'mobileDevice', { timeout: 15000 })(data)).data;
+
 export function pushEnabled(uid) {
   return (
+    installedPhone() &&
     localStorage.getItem(subscriptionKey) === uid &&
+    Boolean(localStorage.getItem(deviceKey)) &&
     globalThis.Notification?.permission === 'granted'
   );
 }
 
-let lastPushChange = Promise.resolve();
-export function setPush(uid, enabled) {
-  // Request permission during the tap, then serialize changes to this installation.
-  const ask =
-    enabled &&
-    pushReady &&
-    import.meta.env.PROD &&
-    globalThis.Notification?.permission === 'default'
-      ? Notification.requestPermission()
-      : Promise.resolve(globalThis.Notification?.permission);
-  const change = lastPushChange.then(() => changePush(uid, enabled, ask));
-  lastPushChange = change.catch(() => {});
-  return change;
-}
-async function changePush(uid, enabled, permission) {
-  if (!enabled && localStorage.getItem(subscriptionKey) !== uid) return;
-  if (enabled) {
-    if (
-      !('Notification' in window) ||
-      !('serviceWorker' in navigator) ||
-      !('PushManager' in window)
-    )
-      throw Error('Install Monexus on your Home Screen and open it there to enable phone alerts.');
-    if (!pushReady || !import.meta.env.PROD)
-      throw Error('Phone alerts need a deployed build with the workspace web push key.');
-    if ((await permission) !== 'granted')
-      throw Error('Allow notifications for Monexus in your phone settings.');
-    if (auth.currentUser?.uid !== uid) throw Error('Sign in again to enable phone alerts.');
+export async function preparePush() {
+  if (!installedPhone())
+    throw Error('Open Monexus from your phone’s Home Screen to enable alerts.');
+  if (!window.isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window))
+    throw Error(
+      'This installation needs a browser with Web Push support. On iPhone, use iOS 16.4 or later.',
+    );
+  if (globalThis.Notification?.permission === 'denied')
+    throw Error('Allow notifications for Monexus in your phone settings, then reopen the app.');
+  const [{ publicKey }, registered] = await Promise.all([
+    deviceCall({ action: 'publicKey' }),
+    navigator.serviceWorker.register('./sw.js'),
+  ]);
+  const deadline = AbortSignal.timeout(15000);
+  const registration = registered.active
+    ? registered
+    : await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((_, reject) =>
+          deadline.addEventListener(
+            'abort',
+            () => reject(Error('Monexus is still updating. Reopen it and try again.')),
+            { once: true },
+          ),
+        ),
+      ]);
+  const key = serverKeyBytes(publicKey);
+  const previous = await registration.pushManager.getSubscription();
+  const previousKey = previous?.options?.applicationServerKey;
+  if (previousKey && !new Uint8Array(previousKey).every((byte, i) => key[i] === byte)) {
+    await previous.unsubscribe();
+    return { registration, key, current: null };
   }
-  if (!enabled) {
-    // Clear the worker binding first so sign-out also takes effect offline.
-    await pushOwner(null);
-    const oldToken = localStorage.getItem(subscriptionKey + ':token');
-    localStorage.removeItem(subscriptionKey);
-    localStorage.removeItem(subscriptionKey + ':token');
-    const revoke = async () => {
-      const { getMessaging, deleteToken } = await import('firebase/messaging');
-      await deleteToken(getMessaging(app));
-    };
-    const remove = httpsCallable(fn, 'mobileDevice', { timeout: 4000 })({
-      token: oldToken,
-      enabled: false,
-    });
-    const closeShown = async () => {
-      const registration = await navigator.serviceWorker?.getRegistration();
-      for (const notification of (await registration?.getNotifications?.()) || [])
-        notification.close();
-    };
-    await Promise.race([
-      Promise.allSettled([remove, revoke(), closeShown()]),
-      new Promise((resolve) => setTimeout(resolve, 4500)),
-    ]);
+  return { registration, key, current: previous };
+}
+
+let lastChange = Promise.resolve();
+function serialize(change) {
+  const next = lastChange.then(change);
+  lastChange = next.catch(() => {});
+  return next;
+}
+async function rememberPhone(uid, subscription) {
+  if (auth.currentUser?.uid !== uid) throw Error('Sign in again to enable phone alerts.');
+  const { id } = await deviceCall({
+    action: 'register',
+    subscription: subscription.toJSON(),
+    previousId: localStorage.getItem(deviceKey),
+  });
+  if (auth.currentUser?.uid !== uid) {
+    await deviceCall({ action: 'unsubscribe', id }).catch(() => {});
     return;
   }
-  const { getMessaging, getToken, isSupported } = await import('firebase/messaging');
-  if (!(await isSupported())) throw Error('This browser does not support phone alerts.');
-  const messaging = getMessaging(app);
-  const registration = await navigator.serviceWorker.getRegistration(
-    new URL('./', document.baseURI),
-  );
-  if (!registration) throw Error('The app is still installing. Reopen it and try again.');
-  await navigator.serviceWorker.ready;
-  const token = await getToken(messaging, {
-    vapidKey: env.VITE_FIREBASE_VAPID_KEY,
-    serviceWorkerRegistration: registration,
-  });
-  await httpsCallable(fn, 'mobileDevice')({ token, enabled: true });
   await pushOwner(uid);
-  const oldToken = localStorage.getItem(subscriptionKey + ':token');
-  if (oldToken && token !== oldToken)
-    httpsCallable(fn, 'mobileDevice')({ token: oldToken, enabled: false }).catch(() => {});
   localStorage.setItem(subscriptionKey, uid);
-  localStorage.setItem(subscriptionKey + ':token', token);
+  localStorage.setItem(deviceKey, id);
+  const legacy = localStorage.getItem(subscriptionKey + ':token');
+  if (legacy) {
+    localStorage.removeItem(subscriptionKey + ':token');
+    deviceCall({ token: legacy, enabled: false }).catch(() => {});
+  }
+}
+
+export async function syncPush(uid) {
+  if (!pushEnabled(uid)) return;
+  const prepared = await preparePush();
+  if (!prepared.current) {
+    localStorage.removeItem(deviceKey);
+    return;
+  }
+  await serialize(async () => {
+    if (pushEnabled(uid)) await rememberPhone(uid, prepared.current);
+  });
+}
+
+export async function setPush(uid, enabled, prepared) {
+  if (enabled) {
+    let sub;
+    try {
+      sub = await subscribeFromTap(prepared);
+    } catch (e) {
+      if (e.name === 'NotAllowedError')
+        throw Error('Allow Monexus notifications in your phone settings and try again.');
+      throw e;
+    }
+    await serialize(() => rememberPhone(uid, sub));
+    return;
+  }
+  await serialize(async () => {
+    if (localStorage.getItem(subscriptionKey) !== uid) return;
+    await pushOwner(null);
+    const id = localStorage.getItem(deviceKey),
+      legacy = localStorage.getItem(subscriptionKey + ':token');
+    for (const key of [subscriptionKey, deviceKey, subscriptionKey + ':token'])
+      localStorage.removeItem(key);
+    const release = async () => {
+      const registration = await navigator.serviceWorker?.getRegistration();
+      const sub = await registration?.pushManager?.getSubscription();
+      await sub?.unsubscribe();
+      for (const n of (await registration?.getNotifications?.()) || []) n.close();
+    };
+    await Promise.race([
+      Promise.allSettled([
+        id && deviceCall({ action: 'unsubscribe', id }),
+        legacy && deviceCall({ token: legacy, enabled: false }),
+        release(),
+      ]),
+      new Promise((resolve) => setTimeout(resolve, 4500)),
+    ]);
+  });
+}
+
+export async function testPush(uid) {
+  if (!pushEnabled(uid)) throw Error('Enable phone alerts first.');
+  await deviceCall({ action: 'test', id: localStorage.getItem(deviceKey) });
 }
 
 export function liveWorkspace(me) {

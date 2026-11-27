@@ -31,20 +31,23 @@ Serve the generated **dist/** directory on HTTPS. The web manifest, worker, icon
 
 ## Connect installed-device alerts
 
-1. Use the existing Monexus Firebase project with its Desktop workspace callable, Realtime Database, Firestore access rules and GitHub event integration. This client uses the same approved membership, notes sharing, message permissions, meeting invitations, library access and EOD visibility.
-2. In Firebase project settings, open **Cloud Messaging → Web Push certificates**. Generate or select a key pair and put its **public** key in **VITE_FIREBASE_VAPID_KEY**. Enable the FCM Registration API if required for the project. Rebuild the web client after setting the key. [Firebase web messaging setup](https://firebase.google.com/docs/cloud-messaging/web/get-started)
-3. From this repository, install and deploy the mobile Functions codebase to the same project using a Firebase CLI session with deployment access. The runtime is Node 22. This deployment target contains only the device-registration callable and the two mobile push triggers.
+Open Monexus from the phone's Home Screen, sign in, and tap the avatar → **Enable phone alerts**. Allow the system prompt. **Send a test alert** checks delivery to that installation. The installed app requests its public signing key directly from the workspace service. Members only need to grant notification permission.
 
-   ~~~sh
-   npm ci --prefix functions
-   firebase deploy --only functions:monexus-mobile --project YOUR_WORKSPACE_PROJECT_ID
-   ~~~
+The backend uses standard encrypted Web Push. The browser supplies its push subscription, and the Firebase callable binds that subscription to the verified, approved member. Desktop's authorized message and GitHub inbox events and new instant meeting invitations trigger delivery. Call invitations expire after one minute. Workspace and member delivery preferences still apply. The lock screen shows the category, and the app loads details after sign-in.
 
-4. Open the installed HTTPS app, sign in and tap the avatar → **Enable phone alerts**. Close the app. From a second approved account, send a direct message and initiate an instant meeting. A configured GitHub repository event can exercise the third notification type. Tap each alert to open its destination.
+### Backend provisioning
 
-**Delivery.** The desktop backend already produces authorized per-member inbox records for enabled message and GitHub events. The mobile trigger sends eligible alerts using those records. A second trigger reads new instant meetings and alerts invited members during the first minute, excluding the host. Delivery respects desktop banner preferences, member overrides and manual Offline or Do Not Disturb. Push payloads carry a category and an internal destination. Message bodies, meeting titles and repository content are loaded after sign-in. Phone alerts use system notifications. Presentation and sound follow the phone’s notification settings.
+The Monexus deployment stores its private P-256 signing key in Secret Manager as **MONEXUS_MOBILE_PUSH_SIGNING_KEY**. Each mobile Function uses the same version. Keep that key stable across releases so installed phones retain their subscriptions. For a new project, install the Functions dependencies, then generate the server key once directly into Secret Manager. The web client needs only its regular Firebase web app configuration.
 
-**Storage.** The Functions store opt-in device registrations in the server-only **mobilePushDevices** collection. The existing desktop Firestore rules deny direct client access there. Signing out removes the local recipient binding and requests token revocation. The server also removes tokens rejected as unregistered by FCM.
+~~~sh
+cd functions
+npm ci
+node -e "process.stdout.write(require('web-push').generateVAPIDKeys().privateKey)" | gcloud secrets create MONEXUS_MOBILE_PUSH_SIGNING_KEY --data-file=- --replication-policy=automatic --project YOUR_WORKSPACE_PROJECT_ID
+cd ..
+firebase deploy --only functions:monexus-mobile --project YOUR_WORKSPACE_PROJECT_ID
+~~~
+
+The Functions store opt-in subscriptions in the server-only **mobilePushDevices** collection. Existing workspace Firestore rules deny client access there. Sign-out clears the local recipient binding, unsubscribes the phone and requests server removal. Expired subscriptions are retired on delivery.
 
 ## Local integration checks
 

@@ -22,11 +22,15 @@ import {
   liveWorkspace,
   login,
   pushEnabled,
+  preparePush,
+  syncPush,
+  testPush,
   setPush,
   signout,
   watchLogin,
   watchMember,
 } from './firebase.mjs';
+import { installedPhone } from './phone-alerts.mjs';
 import { previewWorkspace } from './preview.mjs';
 import {
   Brand,
@@ -177,9 +181,37 @@ function Mobile({ api, logout, notify }) {
     [now, setNow] = useState(Date.now()),
     [revision, reload] = useState(0),
     [extra, setExtra] = useState(null);
+  const [prepared, setPrepared] = useState(null),
+    [attempt, retryPush] = useState(0);
+  const [testStatus, setTestStatus] = useState('');
   useEffect(() => {
-    if (!api.demo && pushEnabled(api.me.id)) setPush(api.me.id, true).catch(() => {});
+    let active = true;
+    if (!api.demo && pushEnabled(api.me.id))
+      syncPush(api.me.id)
+        .then(() => {
+          if (active) setEnabled(pushEnabled(api.me.id));
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [api.demo, api.me.id]);
+  useEffect(() => {
+    if (!settings || api.demo || !installed || enabled) return;
+    let current = true;
+    setPrepared(null);
+    setError(null);
+    preparePush()
+      .then((value) => {
+        if (current) setPrepared(value);
+      })
+      .catch((e) => {
+        if (current) setError(e);
+      });
+    return () => {
+      current = false;
+    };
+  }, [settings, installed, api.demo, enabled, attempt]);
   useEffect(() => {
     const wake = () => {
       setNet(navigator.onLine);
@@ -190,10 +222,7 @@ function Mobile({ api, logout, notify }) {
     window.addEventListener('online', wake);
     window.addEventListener('offline', wake);
     document.addEventListener('visibilitychange', wake);
-    const standalone = () =>
-      setInstalled(
-        matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
-      );
+    const standalone = () => setInstalled(installedPhone());
     standalone();
     window.addEventListener('appinstalled', standalone);
     return () => {
@@ -253,13 +282,15 @@ function Mobile({ api, logout, notify }) {
   );
   const openSettings = () => {
     setError(null);
+    setTestStatus('');
     setSettings(true);
   };
   async function changePush() {
     setBusy(true);
     setError(null);
     try {
-      await setPush(api.me.id, !enabled);
+      await setPush(api.me.id, !enabled, prepared);
+      setTestStatus('');
       setEnabled(!enabled);
     } catch (e) {
       setError(e);
@@ -419,11 +450,51 @@ function Mobile({ api, logout, notify }) {
                 ? 'Sign in to enable call, message and GitHub alerts on this phone.'
                 : 'Receive call, message and GitHub alerts when Monexus is closed.'}
             </p>
-            {!api.demo && (
-              <button className="secondary" disabled={busy} onClick={changePush}>
-                {enabled && <Check size={16} />}{' '}
-                {enabled ? 'Turn off phone alerts' : 'Enable phone alerts'}
-              </button>
+            {!api.demo && installed && (
+              <>
+                <button
+                  className="secondary"
+                  disabled={busy || (!enabled && !prepared)}
+                  onClick={changePush}
+                >
+                  {enabled && <Check size={16} />}{' '}
+                  {enabled
+                    ? 'Turn off phone alerts'
+                    : !prepared && !error
+                      ? 'Preparing phone alerts…'
+                      : 'Enable phone alerts'}
+                </button>
+                {enabled && (
+                  <button
+                    className="text-btn"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setTestStatus('');
+                      setError(null);
+                      try {
+                        await testPush(api.me.id);
+                        setTestStatus('Test sent. Check this phone’s notifications.');
+                      } catch (e) {
+                        setError(e);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Send a test alert
+                  </button>
+                )}
+                {!enabled && error && !prepared && (
+                  <button className="text-btn" onClick={() => retryPush((n) => n + 1)}>
+                    Retry setup
+                  </button>
+                )}
+                {testStatus && <p role="status">{testStatus}</p>}
+              </>
+            )}
+            {!api.demo && !installed && (
+              <p>Open Monexus from your phone’s Home Screen to enable alerts.</p>
             )}
           </div>
           <div className="settings-block">
