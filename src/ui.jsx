@@ -180,6 +180,11 @@ export function usePaged(api, action, params) {
   }, [api, action, key, request]);
   return {
     ...data,
+    replaceItem: (item) =>
+      set((old) => ({
+        ...old,
+        items: old.items.map((row) => (row.id === item.id ? item : row)),
+      })),
     more: () => setRequest((old) => ({ cursor: data.next, key, serial: old.serial + 1 })),
     retry: () => setRequest((old) => ({ ...old, serial: old.serial + 1 })),
   };

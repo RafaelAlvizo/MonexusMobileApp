@@ -1,45 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   CheckCheck,
   ChevronRight,
   GitMerge,
   GitPullRequest,
-  Github,
-  Hash,
-  AtSign,
-  MessageCircle,
-  Megaphone,
-  PhoneIncoming,
-  CalendarDays,
-  FileText,
   ListFilter,
   Check,
   CircleDot,
   GitCommitHorizontal,
 } from 'lucide-react';
-import { dayLabel, timeOf, events, mobileEvent, meetingNotices } from './model.mjs';
+import { dayLabel, timeOf } from './model.mjs';
+import { githubEvents } from '../functions/notification-content.mjs';
 import { Empty, ErrorBox, Header, Loading, Sheet, Tile, go, useStream } from './ui.jsx';
 
 const icons = {
-  direct_message: MessageCircle,
-  mention: AtSign,
-  announcement: Megaphone,
-  channel_message: Hash,
-  call: PhoneIncoming,
-  meeting: CalendarDays,
-  eod_report: FileText,
   pr_merged: GitMerge,
   push: GitCommitHorizontal,
 };
-const tones = { messages: 'green', github: 'violet', calls: 'apricot', reports: 'blue' };
-const filters = [
-  ['All activity', 'all'],
-  ['Messages', 'messages'],
-  ['GitHub', 'github'],
-  ['Calls', 'calls'],
-  ['EOD', 'reports'],
-];
 
 export function SignalArt() {
   return (
@@ -56,57 +34,23 @@ export function SignalArt() {
     </div>
   );
 }
-function inboxTitle(item, channels) {
-  if (item.title !== 'Channel activity') return item.title;
-  const name = channels.find((c) => c.id === item.channel)?.display;
-  return name || events[item.type][1];
-}
-export default function Inbox({ api, rooms, channels, routeId, notify, roomState, openSettings }) {
+export default function Inbox({ api, routeId, notify, openSettings }) {
   const [count, setCount] = useState(50),
-    [filter, setFilter] = useState('all'),
     [unreadOnly, setUnreadOnly] = useState(false);
   const [options, setOptions] = useState(false),
     [detail, setDetail] = useState(null),
     [busy, setBusy] = useState(false);
-  const readKey = 'monexus-mobile:meeting-read:' + api.me.id;
-  const [seen, setSeen] = useState(() => {
-    try {
-      const ids = JSON.parse(localStorage.getItem(readKey));
-      return Array.isArray(ids) && !api.demo ? ids : [];
-    } catch {
-      return [];
-    }
-  });
   const stream = useStream((cb, fail) => api.inbox(count, cb, fail), [api, count]);
-  const records = useMemo(
-    () =>
-      [...stream.items.filter(mobileEvent), ...meetingNotices(rooms, api.me.id, seen)].sort(
-        (a, b) => b.at - a.at,
-      ),
-    [stream.items, rooms, seen, api],
-  );
+  const records = stream.items;
   const unread = records.filter((row) => !row.read).length;
-  const visible = records.filter(
-    (row) => (!unreadOnly || !row.read) && (filter === 'all' || events[row.type][0] === filter),
-  );
-  function readMeetings(ids) {
-    setSeen((old) => {
-      const next = [...new Set([...old, ...ids])];
-      if (!api.demo) localStorage.setItem(readKey, JSON.stringify(next));
-      return next;
-    });
-  }
+  const visible = unreadOnly ? records.filter((row) => !row.read) : records;
   async function read(item) {
     if (item.read) return;
-    if (item.meeting) readMeetings([item.meeting]);
-    else await api.command('inbox.read', { id: item.id });
+    await api.command('inbox.read', { id: item.id });
   }
   function open(item) {
     read(item).catch((e) => notify(e.message));
-    if (item.meeting) go('meetings/' + item.meeting);
-    else if (item.channel) go('chats/' + item.channel);
-    else if (item.eodDay) go('eod/' + item.eodDay);
-    else setDetail(item);
+    setDetail(item);
   }
   useEffect(() => {
     if (!routeId || !/^[\w-]{1,250}$/.test(routeId)) return;
@@ -115,7 +59,7 @@ export default function Inbox({ api, rooms, channels, routeId, notify, roomState
       .notice(routeId)
       .then((item) => {
         if (!active) return;
-        if (item && mobileEvent(item)) {
+        if (item) {
           setDetail(item);
           if (!item.read)
             api.command('inbox.read', { id: routeId }).catch((e) => notify(e.message));
@@ -130,14 +74,8 @@ export default function Inbox({ api, rooms, channels, routeId, notify, roomState
     setBusy(true);
     try {
       const items = visible.filter((x) => !x.read);
-      readMeetings(items.filter((x) => x.meeting).map((x) => x.meeting));
       for (let i = 0; i < items.length; i += 12)
-        await Promise.all(
-          items
-            .slice(i, i + 12)
-            .filter((x) => !x.meeting)
-            .map(read),
-        );
+        await Promise.all(items.slice(i, i + 12).map(read));
       setOptions(false);
     } catch (e) {
       notify(e.message);
@@ -170,7 +108,7 @@ export default function Inbox({ api, rooms, channels, routeId, notify, roomState
       <section className="summary">
         <div className="summary-copy">
           <span className="summary-label">
-            <span className="pulse-dot" /> Activity overview
+            <span className="pulse-dot" /> GitHub updates
           </span>
           <h2>
             {stream.loading && !records.length ? (
@@ -191,25 +129,12 @@ export default function Inbox({ api, rooms, channels, routeId, notify, roomState
         </div>
         <SignalArt />
       </section>
-      <div className="filter-scroll" aria-label="Notification category">
-        {filters.map(([label, value]) => (
-          <button
-            className={'chip ' + (filter === value ? 'active' : '')}
-            key={value}
-            aria-pressed={filter === value}
-            onClick={() => setFilter(value)}
-          >
-            {value === 'github' && <Github size={14} />} {label}
-          </button>
-        ))}
-      </div>
       {unreadOnly && (
         <button className="text-btn" onClick={() => setUnreadOnly(false)}>
           <CircleDot size={14} /> Unread only · Clear
         </button>
       )}
       <ErrorBox error={stream.error} retry={stream.retry} />
-      <ErrorBox error={roomState.error} retry={roomState.retry} />
       {stream.loading && <Loading />}
       {[...groups].map(([label, items]) => (
         <section className="day-group" key={label}>
@@ -224,10 +149,10 @@ export default function Inbox({ api, rooms, channels, routeId, notify, roomState
                 className={'notice ' + (!n.read ? 'unread' : '')}
                 onClick={() => open(n)}
               >
-                <Tile icon={icons[n.type] || GitPullRequest} tone={tones[events[n.type][0]]} />
+                <Tile icon={icons[n.type] || GitPullRequest} tone="violet" />
                 <span className="notice-text">
-                  <span className="notice-meta">{events[n.type][1]}</span>
-                  <strong>{inboxTitle(n, channels)}</strong>
+                  <span className="notice-meta">{githubEvents[n.type]}</span>
+                  <strong>{n.title}</strong>
                   <span className="notice-body">{n.body}</span>
                 </span>
                 <span className="notice-end">
@@ -242,12 +167,7 @@ export default function Inbox({ api, rooms, channels, routeId, notify, roomState
       {!visible.length && !stream.loading && !stream.error && (
         <Empty
           icon={CheckCheck}
-          title={unreadOnly ? 'You’re all caught up' : 'No activity here yet'}
-          text={
-            unreadOnly
-              ? 'New unread activity will appear here.'
-              : 'Your workspace updates appear here.'
-          }
+          title={unreadOnly ? 'You’re all caught up' : 'No GitHub updates yet'}
         />
       )}
       {stream.items.length >= count && (
@@ -286,17 +206,14 @@ export default function Inbox({ api, rooms, channels, routeId, notify, roomState
       )}
       {detail && (
         <Sheet
-          title={events[detail.type][1]}
+          title={githubEvents[detail.type]}
           close={() => {
             setDetail(null);
             if (routeId) go('inbox');
           }}
         >
           <div className="detail">
-            <Tile
-              icon={icons[detail.type] || GitPullRequest}
-              tone={tones[events[detail.type][0]]}
-            />
+            <Tile icon={icons[detail.type] || GitPullRequest} tone="violet" />
             <h3>{detail.title}</h3>
             <small>{new Date(detail.at).toLocaleString()}</small>
             <p>{detail.body}</p>

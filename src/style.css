@@ -480,6 +480,11 @@ h1 {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+.chat-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .notice-end {
   display: flex;
   gap: 12px;
@@ -832,6 +837,7 @@ small,
   margin: 16px 0;
 }
 .field input,
+.note-body,
 .search,
 .password {
   border: 1px solid #cdd8d0;
@@ -852,6 +858,20 @@ textarea::placeholder {
   font-size: 1rem;
   padding: 11px 13px;
   width: 100%;
+}
+.note-body {
+  width: 100%;
+  min-height: 10rem;
+  padding: 11px 13px;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+.note-body img {
+  max-width: 100%;
 }
 .password {
   display: flex;

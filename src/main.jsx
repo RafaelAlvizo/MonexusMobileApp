@@ -338,9 +338,6 @@ function Mobile({ api, logout, notify }) {
         {section === 'inbox' && (
           <Inbox
             api={api}
-            rooms={rooms.items}
-            roomState={rooms}
-            channels={channels}
             openSettings={openSettings}
             routeId={id}
             notify={notify}
@@ -400,7 +397,7 @@ function Mobile({ api, logout, notify }) {
           />
         )}
         {section === 'library' && <Library />}
-        {section === 'notes' && <Notes api={api} />}
+        {section === 'notes' && <Notes api={api} notify={notify} />}
         {['docs', 'drive'].includes(section) && (
           <Files key={section} api={api} area={section} notify={notify} />
         )}
@@ -448,7 +445,7 @@ function Mobile({ api, logout, notify }) {
             <p>
               {api.demo
                 ? 'Sign in to enable call, message and GitHub alerts on this phone.'
-                : 'Receive call, message and GitHub alerts when Monexus is closed.'}
+                : 'Phone alerts show message senders and previews, callers, and GitHub update details.'}
             </p>
             {!api.demo && installed && (
               <>

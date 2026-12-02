@@ -12,6 +12,20 @@ import {
 } from 'lucide-react';
 import { Header, Sheet, Tile, Person, Empty, ErrorBox, Loading, useStream, go } from './ui.jsx';
 import { dayLabel, safeUrl, timeOf, saveBlob } from './model.mjs';
+import { messagePreview } from '../functions/notification-content.mjs';
+
+function LatestMessage({ api, channelId }) {
+  const { items, loading, error } = useStream(
+    (cb, fail) => api.messages(channelId, 1, cb, fail),
+    [api, channelId],
+  );
+  if (loading) return null;
+  return (
+    <small className="chat-preview">
+      {error ? 'Preview unavailable' : items.length ? messagePreview(items[0]) : 'No messages yet'}
+    </small>
+  );
+}
 
 export function Chats({ api, channels, channelState, people, activity, refresh, notify }) {
   const [filter, setFilter] = useState('All'),
@@ -89,13 +103,7 @@ export function Chats({ api, channels, channelState, people, activity, refresh, 
             )}
             <span className="row-body">
               <strong>{c.display}</strong>
-              <small>
-                {c.kind === 'direct'
-                  ? 'Direct message'
-                  : c.kind === 'announcement'
-                    ? 'Announcements'
-                    : 'Team channel'}
-              </small>
+              <LatestMessage api={api} channelId={c.id} />
             </span>
             {activity[c.id]?.unread ? (
               <i className="unread-dot" aria-label="Unread messages" />

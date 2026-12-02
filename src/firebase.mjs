@@ -9,6 +9,7 @@ import {
 import {
   getFirestore,
   doc,
+  documentId,
   collection,
   getDoc,
   onSnapshot,
@@ -28,7 +29,8 @@ import {
   connectDatabaseEmulator,
 } from 'firebase/database';
 import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions';
-import { events, mobileEvent } from './model.mjs';
+import { isGithubUpdate } from './model.mjs';
+import { githubEvents } from '../functions/notification-content.mjs';
 import { pushOwner } from './device-binding.mjs';
 import { installedPhone, serverKeyBytes, subscribeFromTap } from './phone-alerts.mjs';
 
@@ -222,46 +224,21 @@ export function liveWorkspace(me) {
     demo: false,
     command,
     inbox(n, cb, fail) {
-      let revision = 0,
-        active = true;
-      // The desktop callable resolves message previews under current channel access.
-      async function refresh() {
-        const version = ++revision;
-        const items = [];
-        let cursor = null;
-        try {
-          do {
-            const page = await command('inbox.list', { cursor });
-            if (!active || version !== revision) return;
-            items.push(...page.items.filter(mobileEvent));
-            cursor = page.next;
-          } while (items.length < n && cursor);
-          cb(items.slice(0, n));
-        } catch (error) {
-          if (active && version === revision) fail(error);
-        }
-      }
-      const off = onSnapshot(
-        query(collection(db, 'members', uid, 'inbox'), orderBy('at', 'desc'), limit(n)),
-        refresh,
-        (error) => {
-          ++revision;
-          fail(error);
-        },
+      // Workspace inbox IDs start with a fixed-width event timestamp.
+      return rows(
+        query(
+          collection(db, 'members', uid, 'inbox'),
+          where('type', 'in', Object.keys(githubEvents)),
+          orderBy(documentId(), 'desc'),
+          limit(n),
+        ),
+        (items) => cb(items.filter(isGithubUpdate)),
+        fail,
       );
-      const wake = () => {
-        if (!document.hidden) refresh();
-      };
-      document.addEventListener('visibilitychange', wake);
-      return () => {
-        active = false;
-        off();
-        document.removeEventListener('visibilitychange', wake);
-      };
     },
     async notice(id) {
       const notice = (await getDoc(doc(db, 'members', uid, 'inbox', id))).data();
-      return notice && mobileEvent(notice) && events[notice.type][0] === 'github' ? notice : null;
+      return isGithubUpdate(notice) ? notice : null;
     },
     meetings: (cb, fail) =>
       rows(query(collection(db, 'meetings'), where('invited', 'array-contains', uid)), cb, fail),

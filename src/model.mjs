@@ -1,34 +1,9 @@
-export const events = {
-  direct_message: ['messages', 'Direct message'],
-  channel_message: ['messages', 'Channel message'],
-  mention: ['messages', 'Mention'],
-  announcement: ['messages', 'Announcement'],
-  pr_opened: ['github', 'Pull request opened'],
-  pr_ready: ['github', 'Ready for review'],
-  pr_merged: ['github', 'Pull request merged'],
-  pr_closed: ['github', 'Pull request closed'],
-  push: ['github', 'Repository push'],
-  meeting: ['calls', 'Meeting invitation'],
-  call: ['calls', 'Incoming call'],
-  eod_report: ['reports', 'End-of-day report'],
-};
+import { githubEvents } from '../functions/notification-content.mjs';
 
-export function mobileEvent(row) {
-  return Object.hasOwn(events, row.type) && !row.board && !row.ticket;
-}
-
-export function meetingNotices(rooms, uid, readIds) {
-  return rooms
-    .filter((m) => m.host !== uid)
-    .map((m) => ({
-      id: 'meeting-' + m.id,
-      meeting: m.id,
-      type: m.instant ? 'call' : 'meeting',
-      title: m.title,
-      body: m.instant ? 'Call invitation' : 'You were invited to a scheduled meeting.',
-      at: m.created || m.start,
-      read: readIds.includes(m.id),
-    }));
+export function isGithubUpdate(row) {
+  return Boolean(
+    row && Object.hasOwn(githubEvents, row.type) && !row.board && !row.ticket && !row.channel,
+  );
 }
 
 export function localDay(value) {

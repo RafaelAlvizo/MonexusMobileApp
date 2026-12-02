@@ -52,8 +52,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     (async () => {
       if (!data.recipient || (await pushOwner()) !== data.recipient) return;
-      await self.registration.showNotification(title, {
-        body: 'Open Monexus to view the details.',
+      await self.registration.showNotification(data.title || title, {
+        body: data.body || 'Open Monexus to view the details.',
         icon: new URL('icon-192.png', root).href,
         tag: data.tag,
         data: { kind: data.kind, target: data.target },

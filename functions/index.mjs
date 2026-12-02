@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
+import { getDatabaseWithUrl } from 'firebase-admin/database';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { defineSecret } from 'firebase-functions/params';
 import { phoneSubscription, publicKeyFor, sendPhone } from './web-push.mjs';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
-import { noticeKind, allowsPush } from './policy.mjs';
+import { noticeKind, allowsPush, canReadChannel } from './policy.mjs';
+import { callAlert, githubAlert, messageAlert } from './notification-content.mjs';
 
-initializeApp();
+const app = initializeApp();
 const db = getFirestore();
 const signingKey = defineSecret('MONEXUS_MOBILE_PUSH_SIGNING_KEY');
 const opts = { region: 'us-central1', maxInstances: 10, secrets: [signingKey] };
@@ -44,7 +46,14 @@ export const mobileDevice = onCall(opts, async (request) => {
     if (
       !(await sendPhone(
         sub,
-        { kind: 'test', recipient: uid, tag: 'monexus-phone-test', target: '' },
+        {
+          kind: 'test',
+          recipient: uid,
+          tag: 'monexus-phone-test',
+          target: '',
+          title: 'Monexus phone alerts are working',
+          body: 'This phone is ready to receive chat, call, and GitHub notifications.',
+        },
         60,
         signingKey.value(),
       ))
@@ -82,7 +91,7 @@ async function removeOwned(ref, uid) {
   });
 }
 
-async function deliver(uid, type, data, expires) {
+async function deliver(uid, type, expires, buildAlert) {
   const user = member(uid);
   const [person, prefs, devicesForUser, defaults, override] = await Promise.all([
     user.get(),
@@ -93,6 +102,9 @@ async function deliver(uid, type, data, expires) {
   ]);
   if (!person.data()?.active || !allowsPush(type, prefs.data(), defaults.data(), override.data()))
     return;
+  if (devicesForUser.empty || expires <= Date.now()) return;
+  const data = await buildAlert({ ...person.data(), id: uid });
+  if (!data) return;
   for (let start = 0; start < devicesForUser.size; start += 12) {
     const ttl = Math.floor((expires - Date.now()) / 1000);
     if (ttl <= 0) return;
@@ -111,22 +123,38 @@ async function deliver(uid, type, data, expires) {
   }
 }
 
+async function chatDetails(notice, person) {
+  const url =
+    app.options.databaseURL ||
+    'https://' +
+      (app.options.projectId || process.env.GCLOUD_PROJECT) +
+      '-default-rtdb.firebaseio.com';
+  const rt = getDatabaseWithUrl(url);
+  const channel = (await rt.ref('channelAccess/' + notice.channel).get()).val();
+  if (!canReadChannel(channel, person) || !notice.message) return null;
+  const post = (await rt.ref('messages/' + notice.channel + '/' + notice.message).get()).val();
+  if (!post) return null;
+  const sender = post.by && (await member(post.by).get()).get('name');
+  return messageAlert(channel, post, sender, notice.type);
+}
+
 export const mobileInboxPush = onDocumentCreated(
   { ...opts, document: 'members/{uid}/inbox/{id}', retry: true },
   async (event) => {
     const notice = (await event.data.ref.get()).data();
     const kind = noticeKind(notice);
     if (!kind || notice.at + 3600000 <= Date.now()) return;
-    await deliver(
-      event.params.uid,
-      notice.type,
-      {
-        kind,
-        target: notice.channel || event.params.id,
-        tag: 'inbox-' + event.params.id,
-      },
-      notice.at + 3600000,
-    );
+    await deliver(event.params.uid, notice.type, notice.at + 3600000, async (person) => {
+      const details = kind === 'messages' ? await chatDetails(notice, person) : githubAlert(notice);
+      return (
+        details && {
+          ...details,
+          kind,
+          target: notice.channel || event.params.id,
+          tag: 'inbox-' + event.params.id,
+        }
+      );
+    });
   },
 );
 
@@ -135,13 +163,21 @@ export const mobileCallPush = onDocumentCreated(
   async (event) => {
     const room = (await event.data.ref.get()).data();
     if (!room?.instant || room.ended || !Array.isArray(room.invited)) return;
-    const expires = Math.min(room.end, room.start + 60000);
+    const expires = Math.min(room.end ?? Infinity, room.start + 60000);
     if (expires <= Date.now()) return;
-    const recipients = [...new Set(room.invited)].filter((uid) => uid !== room.host);
-    const data = { kind: 'call', target: event.params.id, tag: 'call-' + event.params.id };
+    const recipients = [...new Set(room.invited)].filter(
+      (uid) => uid !== room.host && !room.removed?.includes(uid),
+    );
+    const hostName = room.host && (await member(room.host).get()).get('name');
+    const data = {
+      ...callAlert(room, hostName),
+      kind: 'call',
+      target: event.params.id,
+      tag: 'call-' + event.params.id,
+    };
     for (let i = 0; i < recipients.length; i += 12)
       await Promise.all(
-        recipients.slice(i, i + 12).map((uid) => deliver(uid, 'call', data, expires)),
+        recipients.slice(i, i + 12).map((uid) => deliver(uid, 'call', expires, () => data)),
       );
   },
 );

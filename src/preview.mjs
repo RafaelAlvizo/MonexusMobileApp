@@ -1,4 +1,4 @@
-import { localDay } from './model.mjs';
+import { isGithubUpdate, localDay } from './model.mjs';
 
 export function previewWorkspace() {
   const now = Date.now(),
@@ -102,6 +102,9 @@ export function previewWorkspace() {
   const notes = [
     {
       id: 'handoff',
+      owner: me.id,
+      rev: 1,
+      shared: ['maya'],
       title: 'Mobile handoff',
       project: 'Design studio',
       at: now,
@@ -109,6 +112,9 @@ export function previewWorkspace() {
     },
     {
       id: 'sync',
+      owner: 'jo',
+      rev: 1,
+      shared: [me.id],
       title: 'Studio sync notes',
       project: 'Meetings',
       at: now - 86400000,
@@ -160,8 +166,8 @@ export function previewWorkspace() {
   return {
     demo: true,
     me,
-    inbox: (n, cb) => watch('inbox', () => inbox.slice(0, n), cb),
-    notice: async (id) => inbox.find((n) => n.id === id),
+    inbox: (n, cb) => watch('inbox', () => inbox.filter(isGithubUpdate).slice(0, n), cb),
+    notice: async (id) => inbox.find((n) => n.id === id && isGithubUpdate(n)),
     meetings: (cb) => watch('meetings', () => meetings, cb),
     members: (cb) => watch('members', () => people, cb),
     activity: (cb) => watch('activity', () => activity, cb),
@@ -201,7 +207,23 @@ export function previewWorkspace() {
           return p.id;
         }
         case 'notes.list':
-          return { items: notes, next: null };
+          return { items: [...notes], next: null };
+        case 'notes.save': {
+          const index = notes.findIndex((n) => n.id === p.id);
+          const current = notes[index];
+          if (current?.owner !== me.id) throw Error('Only the owner can edit this note.');
+          if (current.rev !== p.rev) throw Error('This note changed. Refresh before saving.');
+          const saved = {
+            ...current,
+            title: p.title.trim() || 'Untitled note',
+            body: p.body,
+            rich: p.rich,
+            rev: current.rev + 1,
+            at: Date.now(),
+          };
+          notes[index] = saved;
+          return saved;
+        }
         case 'library.list':
           return {
             items: (p.area === 'docs' ? docs : drive).filter((item) => item.folder === p.folder),

@@ -1,11 +1,19 @@
+import { githubEvents } from './notification-content.mjs';
+
 const messageTypes = new Set(['direct_message', 'channel_message', 'announcement', 'mention']);
-const gitTypes = new Set(['pr_opened', 'pr_ready', 'pr_merged', 'pr_closed', 'push']);
 
 export function noticeKind(notice) {
   if (!notice || notice.board || notice.ticket || notice.read) return null;
   if (notice.channel && messageTypes.has(notice.type)) return 'messages';
-  if (gitTypes.has(notice.type)) return 'github';
+  if (!notice.channel && Object.hasOwn(githubEvents, notice.type)) return 'github';
   return null;
+}
+
+export function canReadChannel(channel, person) {
+  if (!person.active || !channel) return false;
+  const included = channel.users?.[person.id] === true;
+  if (channel.kind === 'direct') return included;
+  return included || channel.everyone === true || ['admin', 'owner'].includes(person.role);
 }
 
 export function allowsPush(type, prefs = {}, defaults = {}, overrides = {}) {

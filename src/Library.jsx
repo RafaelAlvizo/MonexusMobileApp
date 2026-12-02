@@ -7,7 +7,6 @@ import {
   FileText,
   ClipboardList,
   Link2,
-  CalendarClock,
   HardDrive,
   FileDown,
   Download,
@@ -25,13 +24,13 @@ import {
   usePaged,
 } from './ui.jsx';
 import { dateOf, safeUrl, saveBlob } from './model.mjs';
+import NoteEditor from './NoteEditor.jsx';
 
 const areas = [
   ['notes', NotebookPen, 'Notes', 'Personal and shared notes', 'green'],
   ['docs', BookOpen, 'Documentation', 'Guides and reference material', 'blue'],
   ['drive', HardDrive, 'Drive', 'Workspace files and folders', 'violet'],
   ['eod', ClipboardList, 'EOD', 'End-of-day reports', 'apricot'],
-  ['meetings', CalendarClock, 'Meetings', 'Invitations and upcoming meetings', 'green'],
 ];
 export function Library() {
   return (
@@ -45,9 +44,10 @@ export function Library() {
     </>
   );
 }
-export function Notes({ api }) {
+export function Notes({ api, notify }) {
   const page = usePaged(api, 'notes.list', {}),
-    [note, select] = useState(null);
+    [note, select] = useState(null),
+    [editing, setEditing] = useState(false);
   return (
     <>
       <Header title="Notes" back={() => go('library')} />
@@ -70,15 +70,34 @@ export function Notes({ api }) {
           text="Your personal notes and notes shared with you appear here."
         />
       )}
-      {note && (
-        <Sheet title={note.title} close={() => select(null)}>
-          <div className="detail">
-            <small>
-              {note.project} {note.project && '·'} {dateOf(note.at)}
-            </small>
-            <p>{note.body || 'This note is empty.'}</p>
-          </div>
-        </Sheet>
+      {note && editing ? (
+        <NoteEditor
+          api={api}
+          note={note}
+          close={() => setEditing(false)}
+          saved={(updated) => {
+            page.replaceItem(updated);
+            select(updated);
+            setEditing(false);
+            notify('Note saved.');
+          }}
+        />
+      ) : (
+        note && (
+          <Sheet title={note.title} close={() => select(null)}>
+            <div className="detail">
+              <small>
+                {note.project} {note.project && '·'} {dateOf(note.at)}
+              </small>
+              <p>{note.body || 'This note is empty.'}</p>
+              {note.owner === api.me.id && (
+                <button className="primary" onClick={() => setEditing(true)}>
+                  Edit note
+                </button>
+              )}
+            </div>
+          </Sheet>
+        )
       )}
     </>
   );

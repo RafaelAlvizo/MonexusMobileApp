@@ -4,10 +4,10 @@ An installable phone companion to Monexus Desktop. Sign in with an existing veri
 
 ## On your phone
 
-- **Inbox** groups calls, messages, mentions, GitHub activity and eligible EOD notifications by day. Filter by category or unread status, mark displayed activity as read, or tap through to the conversation or meeting.
-- **Chats** supports authorized channels, direct messages, text replies, attachments and earlier messages. Use the compose button to start a direct message.
+- **Inbox** shows GitHub pull request and push updates grouped by day. Review unread updates, mark displayed updates as read, or tap an update for details.
+- **Chats** shows the latest message in each conversation and supports authorized channels, direct messages, text replies, attachments and earlier messages. Use the compose button to start a direct message.
 - **Calendar** displays invitations in month and agenda views. Open a scheduled meeting and choose **Add to calendar** for an iCalendar file or Google Calendar. Scheduled times use the phone’s time zone. Incoming call alerts open the invitation. Audio and video calls take place in Desktop.
-- **Workspace** provides read access to notes, documentation, Drive and EOD reports through Monexus permissions.
+- **Workspace** lets you edit your own notes and read notes shared with you, documentation, Drive files and EOD reports.
 - The avatar opens installation instructions, phone alert controls and sign-out. On iPhone or iPad running iOS/iPadOS 16.4 or later, add the app to the Home Screen and open that installation before enabling alerts. On Android, install from a browser with Web Push support. [WebKit Home Screen push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 
 ## Run locally
@@ -33,7 +33,7 @@ Serve the generated **dist/** directory on HTTPS. The web manifest, worker, icon
 
 Open Monexus from the phone's Home Screen, sign in, and tap the avatar → **Enable phone alerts**. Allow the system prompt. **Send a test alert** checks delivery to that installation. The installed app requests its public signing key directly from the workspace service. Members only need to grant notification permission.
 
-The backend uses standard encrypted Web Push. The browser supplies its push subscription, and the Firebase callable binds that subscription to the verified, approved member. Desktop's authorized message and GitHub inbox events and new instant meeting invitations trigger delivery. Call invitations expire after one minute. Workspace and member delivery preferences still apply. The lock screen shows the category, and the app loads details after sign-in.
+The backend uses standard encrypted Web Push. The browser supplies its push subscription, and the Firebase callable binds that subscription to the verified, approved member. Desktop's authorized message and GitHub inbox events and new instant meeting invitations trigger delivery. Call invitations expire after one minute. Workspace and member delivery preferences still apply. Phone alerts include the sender, conversation and message preview, the caller and meeting title, or the GitHub action and update details. The phone’s notification settings control lock-screen previews.
 
 ### Backend provisioning
 
@@ -53,4 +53,4 @@ The Functions store opt-in subscriptions in the server-only **mobilePushDevices*
 
 The web client supports the Desktop emulator project in development. Start its Auth, Firestore, Realtime Database and Functions emulators, set **VITE_USE_EMULATORS=1**, set **VITE_FIREBASE_PROJECT_ID=demo-monexus**, and use that project's web configuration and **https://demo-monexus-default-rtdb.firebaseio.com** for the database URL. Emulated endpoints are loopback on ports 9099, 8080, 9000 and 5001. Production builds always use the configured live services.
 
-The Node tests cover event filtering, delivery policy, lock-screen privacy, notification routing, calendar escaping and safe document links.
+The Node tests cover GitHub inbox filtering, note revisions, message previews, push permissions and recipient binding, notification details and routing, calendar escaping and safe document links.
