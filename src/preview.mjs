@@ -150,6 +150,7 @@ export function previewWorkspace() {
     at: now,
     body: 'Reviewed the new navigation and finished the mobile handoff.',
   };
+  let categories = {};
   const listeners = new Map();
   const watch = (key, get, cb) => {
     const notify = () => cb(get());
@@ -168,6 +169,11 @@ export function previewWorkspace() {
     me,
     inbox: (n, cb) => watch('inbox', () => inbox.filter(isGithubUpdate).slice(0, n), cb),
     notice: async (id) => inbox.find((n) => n.id === id && isGithubUpdate(n)),
+    alertCategories: (cb) => watch('categories', () => categories, cb),
+    async setAlertCategory(category, enabled) {
+      categories = { ...categories, [category]: enabled };
+      update('categories');
+    },
     meetings: (cb) => watch('meetings', () => meetings, cb),
     members: (cb) => watch('members', () => people, cb),
     activity: (cb) => watch('activity', () => activity, cb),

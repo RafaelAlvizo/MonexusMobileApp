@@ -742,6 +742,18 @@ small,
   border-top: 1px solid var(--line);
   margin-top: 14px;
 }
+.alert-category {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+}
+.alert-category input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--ink);
+}
 .settings-block h3 {
   letter-spacing: -0.025em;
   font-size: 1.02rem;

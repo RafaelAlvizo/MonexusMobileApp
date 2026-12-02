@@ -4,7 +4,7 @@ An installable phone companion to Monexus Desktop. Sign in with an existing veri
 
 ## On your phone
 
-- **Inbox** shows GitHub pull request and push updates grouped by day. Review unread updates, mark displayed updates as read, or tap an update for details.
+- **Inbox** shows the next scheduled meeting and a link to the full agenda, followed by GitHub pull request and push updates grouped by day. Review unread updates, mark displayed updates as read, or tap an update for details.
 - **Chats** shows the latest message in each conversation and supports authorized channels, direct messages, text replies, attachments and earlier messages. Use the compose button to start a direct message.
 - **Calendar** displays invitations in month and agenda views. Open a scheduled meeting and choose **Add to calendar** for an iCalendar file or Google Calendar. Scheduled times use the phone’s time zone. Incoming call alerts open the invitation. Audio and video calls take place in Desktop.
 - **Workspace** lets you edit your own notes and read notes shared with you, documentation, Drive files and EOD reports.
@@ -33,7 +33,7 @@ Serve the generated **dist/** directory on HTTPS. The web manifest, worker, icon
 
 Open Monexus from the phone's Home Screen, sign in, and tap the avatar → **Enable phone alerts**. Allow the system prompt. **Send a test alert** checks delivery to that installation. The installed app requests its public signing key directly from the workspace service. Members only need to grant notification permission.
 
-The backend uses standard encrypted Web Push. The browser supplies its push subscription, and the Firebase callable binds that subscription to the verified, approved member. Desktop's authorized message and GitHub inbox events and new instant meeting invitations trigger delivery. Call invitations expire after one minute. Workspace and member delivery preferences still apply. Phone alerts include the sender, conversation and message preview, the caller and meeting title, or the GitHub action and update details. The phone’s notification settings control lock-screen previews.
+The backend uses standard encrypted Web Push. The browser supplies its push subscription, and the Firebase callable binds that subscription to the verified, approved member. Desktop's authorized message and GitHub inbox events and new scheduled meeting or instant call invitations trigger delivery. Call invitations expire after one minute. Use the avatar’s Phone alerts settings to choose GitHub updates, chats and mentions, scheduled invitations, and incoming calls across your linked phones. Workspace and member delivery preferences still apply. Phone alerts include the sender, conversation and message preview, the caller and meeting title, or the GitHub action and update details. The phone’s notification settings control lock-screen previews.
 
 ### Backend provisioning
 

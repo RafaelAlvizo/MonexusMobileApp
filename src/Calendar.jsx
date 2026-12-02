@@ -12,11 +12,8 @@ import {
   Video,
 } from 'lucide-react';
 import { Header, Empty, ErrorBox, Loading, Row, Sheet, Tile, go } from './ui.jsx';
-import { calendarFile, dateOf, dayLabel, localDay, saveBlob, timeOf } from './model.mjs';
+import { calendarFile, dateOf, dayLabel, localDay, meetingOnDay, meetingStatus, saveBlob, timeOf } from './model.mjs';
 
-function status(m, now) {
-  return m.ended || m.end <= now ? 'Ended' : m.start <= now ? 'In progress' : 'Scheduled';
-}
 function AddCalendar({ meeting, close }) {
   const compact = (time) =>
     new Date(time)
@@ -27,7 +24,7 @@ function AddCalendar({ meeting, close }) {
   google.search = new URLSearchParams({
     action: 'TEMPLATE',
     text: meeting.title,
-    dates: compact(meeting.start) + '/' + compact(meeting.end),
+    dates: compact(meeting.start) + '/' + compact(meeting.end ?? meeting.start),
   });
   return (
     <Sheet title="Add to calendar" close={close}>
@@ -75,7 +72,7 @@ export default function Calendar({ rooms, roomState, roomId, people, section, no
         ) : (
           <div className="meeting-card">
             <Tile icon={selected.instant ? PhoneIncoming : Video} />
-            <p className="kicker">{status(selected, now)}</p>
+            <p className="kicker">{meetingStatus(selected, now)}</p>
             <h2>{selected.title}</h2>
             <p>
               <CalendarDays />
@@ -83,8 +80,8 @@ export default function Calendar({ rooms, roomState, roomId, people, section, no
             </p>
             <p>
               <Clock3 />
-              {timeOf(selected.start)} – {timeOf(selected.end)} ·{' '}
-              {Math.round((selected.end - selected.start) / 60000)} min
+              {timeOf(selected.start)}{selected.end == null ? ' · No time limit' :
+                ' – ' + timeOf(selected.end) + ' · ' + Math.round((selected.end - selected.start) / 60000) + ' min'}
             </p>
             <p>
               <Users /> {selected.invited?.length || 1} invited · Hosted by{' '}
@@ -102,10 +99,9 @@ export default function Calendar({ rooms, roomState, roomId, people, section, no
         )}
       </>
     );
-  const inDay = (m, key) => localDay(m.start) <= key && localDay(m.end - 1) >= key;
   const filtered = rooms
     .filter((m) =>
-      agenda ? (past ? status(m, now) === 'Ended' : status(m, now) !== 'Ended') : inDay(m, day),
+      agenda ? past === ['Ended', 'Cancelled'].includes(meetingStatus(m, now)) : meetingOnDay(m, day),
     )
     .sort((a, b) => (past && agenda ? b.start - a.start : a.start - b.start));
   const offset = (month.getDay() + 6) % 7,
@@ -159,7 +155,7 @@ export default function Calendar({ rooms, roomState, roomId, people, section, no
             ))}
             {Array.from({ length: days }, (_, i) => {
               const key = localDay(new Date(month.getFullYear(), month.getMonth(), i + 1)),
-                has = rooms.some((m) => inDay(m, key));
+                has = rooms.some((m) => meetingOnDay(m, key));
               return (
                 <button
                   key={key}
@@ -210,7 +206,7 @@ export default function Calendar({ rooms, roomState, roomId, people, section, no
             icon={m.instant ? PhoneIncoming : CalendarClock}
             tone="apricot"
             title={m.title}
-            sub={dateOf(m.start) + ' · ' + timeOf(m.start) + ' · ' + status(m, now)}
+            sub={dateOf(m.start) + ' · ' + timeOf(m.start) + ' · ' + meetingStatus(m, now)}
             click={() => go('meetings/' + m.id)}
           />
         ))}

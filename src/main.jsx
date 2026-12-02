@@ -30,6 +30,7 @@ import {
   watchLogin,
   watchMember,
 } from './firebase.mjs';
+import { phoneCategories } from '../functions/policy.mjs';
 import { installedPhone } from './phone-alerts.mjs';
 import { previewWorkspace } from './preview.mjs';
 import {
@@ -233,6 +234,7 @@ function Mobile({ api, logout, notify }) {
       window.removeEventListener('appinstalled', standalone);
     };
   }, []);
+  const categories = useStream(api.alertCategories, [api]);
   const rooms = useStream(api.meetings, [api]),
     roster = useStream(api.members, [api]),
     activityRows = useStream(api.activity, [api]);
@@ -274,11 +276,13 @@ function Mobile({ api, logout, notify }) {
   const thread = section === 'chats' && Boolean(id);
   const ring = rooms.items.find(
     (r) =>
+      categories.items.calls !== false &&
+      !categories.loading && !categories.error &&
       r.instant &&
       !r.ended &&
       r.host !== api.me.id &&
       now >= r.start - 15000 &&
-      now < Math.min(r.start + 60000, r.end),
+      now < Math.min(r.start + 60000, r.end ?? Infinity),
   );
   const openSettings = () => {
     setError(null);
@@ -338,6 +342,8 @@ function Mobile({ api, logout, notify }) {
         {section === 'inbox' && (
           <Inbox
             api={api}
+            rooms={rooms.items}
+            now={now}
             openSettings={openSettings}
             routeId={id}
             notify={notify}
@@ -443,10 +449,29 @@ function Mobile({ api, logout, notify }) {
               <Bell size={18} /> Phone alerts
             </h3>
             <p>
-              {api.demo
-                ? 'Sign in to enable call, message and GitHub alerts on this phone.'
-                : 'Phone alerts show message senders and previews, callers, and GitHub update details.'}
+              Choose which alerts to receive on phones linked to your account.
             </p>
+            <ErrorBox error={categories.error} retry={categories.retry} />
+            {categories.loading ? <Loading /> : !categories.error &&
+              Object.entries(phoneCategories).map(([key, label]) => (
+                <label className="alert-category" key={key}>
+                  {label}
+                  <input type="checkbox" checked={categories.items[key] !== false}
+                    disabled={busy}
+                    onChange={async (event) => {
+                      setBusy(true);
+                      setError(null);
+                      try {
+                        await api.setAlertCategory(key, event.target.checked);
+                      } catch (e) {
+                        setError(e);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  />
+                </label>
+              ))}
             {!api.demo && installed && (
               <>
                 <button

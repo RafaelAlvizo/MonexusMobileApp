@@ -42,9 +42,10 @@ self.addEventListener('fetch', (event) => {
 });
 self.addEventListener('push', (event) => {
   const data = event.data?.json()?.data;
-  if (!data || !['call', 'messages', 'github', 'test'].includes(data.kind)) return;
+  if (!data || !['call', 'meeting', 'messages', 'github', 'test'].includes(data.kind)) return;
   const title = {
     call: 'Incoming Monexus call',
+    meeting: 'Scheduled meeting invitation',
     messages: 'New Monexus message',
     github: 'GitHub activity',
     test: 'Monexus phone alerts are working',
@@ -66,7 +67,7 @@ self.addEventListener('notificationclick', (event) => {
   const { kind, target } = event.notification.data || {};
   const id = typeof target === 'string' && /^[a-zA-Z0-9_-]{1,250}$/.test(target) ? target : '';
   const page = id
-    ? ({ call: 'meetings', messages: 'chats', github: 'inbox' }[kind] || 'inbox') + '/' + id
+    ? ({ call: 'meetings', meeting: 'meetings', messages: 'chats', github: 'inbox' }[kind] || 'inbox') + '/' + id
     : 'inbox';
   const url = new URL('#/' + page, root).href;
   event.waitUntil(

@@ -50,6 +50,17 @@ export function safeUrl(value) {
   return '';
 }
 
+export function meetingStatus(room, now) {
+  if (room.cancelled) return 'Cancelled';
+  if (room.ended || (room.end != null && room.end <= now)) return 'Ended';
+  return room.start <= now ? 'In progress' : 'Scheduled';
+}
+
+export function meetingOnDay(room, day) {
+  const lastDay = room.end == null ? room.start : room.end - 1;
+  return localDay(room.start) <= day && day <= localDay(lastDay);
+}
+
 export function calendarFile(meeting) {
   const escape = (value) =>
     String(value)
@@ -71,7 +82,7 @@ export function calendarFile(meeting) {
     'UID:' + escape(meeting.id) + '@monexus',
     'DTSTAMP:' + stamp(meeting.created || meeting.start),
     'DTSTART:' + stamp(meeting.start),
-    'DTEND:' + stamp(meeting.end),
+    ...(meeting.end == null ? [] : ['DTEND:' + stamp(meeting.end)]),
     'SUMMARY:' + escape(meeting.title),
     'END:VEVENT',
     'END:VCALENDAR',

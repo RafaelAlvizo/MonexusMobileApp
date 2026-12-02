@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { calendarFile, safeUrl, isGithubUpdate } from '../src/model.mjs';
+import { calendarFile, localDay, meetingOnDay, meetingStatus, safeUrl, isGithubUpdate } from '../src/model.mjs';
 import { noticeKind, allowsPush, canReadChannel } from '../functions/policy.mjs';
 import {
   githubEvents,
@@ -28,6 +28,29 @@ test('calendar exports retain stable IDs, exact instants and escaped UTF-8 text'
   assert.ok(file.split('\r\n').every((line) => Buffer.byteLength(line) <= 75));
   assert.ok(file.endsWith('END:VCALENDAR\r\n'));
 });
+test('desktop meetings without a time limit appear on their start day and stay active until ended', () => {
+  const start = new Date(2026, 11, 3, 9).getTime();
+  const room = { id: 'weekly', start, end: null, title: 'Weekly review', ended: false };
+  assert.equal(meetingStatus(room, start - 1), 'Scheduled');
+  assert.equal(meetingStatus(room, start), 'In progress');
+  assert.equal(meetingOnDay(room, localDay(start)), true);
+  assert.equal(meetingOnDay(room, localDay(new Date(2026, 11, 4))), false);
+  assert.equal(meetingStatus({ ...room, ended: true }, start), 'Ended');
+  assert.equal(meetingStatus({ ...room, end: start + 1000 }, start + 1000), 'Ended');
+  assert.equal(meetingStatus({ ...room, cancelled: true }, start - 1), 'Cancelled');
+  assert.doesNotMatch(calendarFile(room), /DTEND/);
+});
+
+test('each mobile alert category can be muted independently while desktop policy still applies', () => {
+  const events = { github: 'pr_opened', messages: 'mention', calls: 'meeting_call', meetings: 'meeting_reminder' };
+  for (const muted of Object.keys(events)) {
+    for (const [category, type] of Object.entries(events)) {
+      assert.equal(allowsPush(type, {}, {}, {}, { [muted]: false }), muted !== category);
+      assert.equal(allowsPush(type, {}, { [type]: { banner: false } }, {}, { [category]: true }), false);
+    }
+  }
+});
+
 test('only GitHub updates enter the inbox and its detail routes', async () => {
   for (const type of Object.keys(githubEvents)) assert.equal(isGithubUpdate({ type }), true);
   for (const row of [
@@ -160,6 +183,7 @@ test('worker shows event details only for the bound account and opens the associ
       'New navigation',
       'inbox',
     ],
+    ['meeting', { title: 'Weekly sync', body: 'Meeting invitation' }, 'Weekly sync', 'Meeting invitation', 'meetings'],
     [
       'call',
       callAlert({ title: 'Design review' }, 'Jo'),

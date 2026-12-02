@@ -240,6 +240,9 @@ export function liveWorkspace(me) {
       const notice = (await getDoc(doc(db, 'members', uid, 'inbox', id))).data();
       return isGithubUpdate(notice) ? notice : null;
     },
+    alertCategories: (cb, fail) =>
+      onSnapshot(doc(db, 'members', uid, 'private', 'mobileAlerts'), (snap) => cb(snap.data() || {}), fail),
+    setAlertCategory: (category, enabled) => deviceCall({ action: 'setCategory', category, enabled }),
     meetings: (cb, fail) =>
       rows(query(collection(db, 'meetings'), where('invited', 'array-contains', uid)), cb, fail),
     members: (cb, fail) =>

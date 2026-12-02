@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bell,
+  CalendarClock,
   CheckCheck,
   ChevronRight,
   GitMerge,
@@ -10,9 +11,9 @@ import {
   CircleDot,
   GitCommitHorizontal,
 } from 'lucide-react';
-import { dayLabel, timeOf } from './model.mjs';
+import { dayLabel, meetingStatus, timeOf } from './model.mjs';
 import { githubEvents } from '../functions/notification-content.mjs';
-import { Empty, ErrorBox, Header, Loading, Sheet, Tile, go, useStream } from './ui.jsx';
+import { Row, Empty, ErrorBox, Header, Loading, Sheet, Tile, go, useStream } from './ui.jsx';
 
 const icons = {
   pr_merged: GitMerge,
@@ -34,13 +35,16 @@ export function SignalArt() {
     </div>
   );
 }
-export default function Inbox({ api, routeId, notify, openSettings }) {
+export default function Inbox({ api, routeId, notify, openSettings, rooms, now }) {
   const [count, setCount] = useState(50),
     [unreadOnly, setUnreadOnly] = useState(false);
   const [options, setOptions] = useState(false),
     [detail, setDetail] = useState(null),
     [busy, setBusy] = useState(false);
   const stream = useStream((cb, fail) => api.inbox(count, cb, fail), [api, count]);
+  const scheduled = rooms.filter((room) => !room.instant && meetingStatus(room, now) === 'Scheduled')
+    .sort((a, b) => a.start - b.start);
+  const next = scheduled[0];
   const records = stream.items;
   const unread = records.filter((row) => !row.read).length;
   const visible = unreadOnly ? records.filter((row) => !row.read) : records;
@@ -105,6 +109,18 @@ export default function Inbox({ api, routeId, notify, openSettings }) {
           <ListFilter size={20} />
         </button>
       </Header>
+      {next && (
+        <section className="day-group">
+          <div className="section-label">
+            <h2>Scheduled meetings ({scheduled.length})</h2>
+            <span className="rule" />
+            <button className="text-btn" onClick={() => go('meetings')}>View all</button>
+          </div>
+          <Row icon={CalendarClock} tone="apricot" title={next.title}
+            sub={dayLabel(next.start) + ' · ' + timeOf(next.start)}
+            click={() => go('meetings/' + next.id)} />
+        </section>
+      )}
       <section className="summary">
         <div className="summary-copy">
           <span className="summary-label">

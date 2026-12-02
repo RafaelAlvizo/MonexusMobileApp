@@ -6,7 +6,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { phoneSubscription, publicKeyFor, sendPhone } from './web-push.mjs';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
-import { noticeKind, allowsPush, canReadChannel } from './policy.mjs';
+import { phoneCategories, noticeKind, allowsPush, canReadChannel } from './policy.mjs';
 import { callAlert, githubAlert, messageAlert } from './notification-content.mjs';
 
 const app = initializeApp();
@@ -22,6 +22,19 @@ export const mobileDevice = onCall(opts, async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !request.auth.token.email_verified)
     throw new HttpsError('unauthenticated', 'Sign in with a verified account.');
+
+  if (action === 'setCategory') {
+    const { category, enabled } = request.data;
+    if (!Object.hasOwn(phoneCategories, category) || typeof enabled !== 'boolean')
+      throw new HttpsError('invalid-argument', 'Choose a valid alert category.');
+    const person = member(uid);
+    await db.runTransaction(async (tx) => {
+      if ((await tx.get(person)).get('active') !== true)
+        throw new HttpsError('permission-denied', 'Workspace approval required.');
+      tx.set(person.collection('private').doc('mobileAlerts'), { [category]: enabled }, { merge: true });
+    });
+    return { enabled };
+  }
 
   // Older clients can still remove an FCM registration when signing out.
   if (enabled === false && typeof token === 'string' && token.length <= 4096) {
@@ -52,7 +65,7 @@ export const mobileDevice = onCall(opts, async (request) => {
           tag: 'monexus-phone-test',
           target: '',
           title: 'Monexus phone alerts are working',
-          body: 'This phone is ready to receive chat, call, and GitHub notifications.',
+          body: 'This phone can receive your selected alerts.',
         },
         60,
         signingKey.value(),
@@ -93,14 +106,15 @@ async function removeOwned(ref, uid) {
 
 async function deliver(uid, type, expires, buildAlert) {
   const user = member(uid);
-  const [person, prefs, devicesForUser, defaults, override] = await Promise.all([
+  const [person, prefs, devicesForUser, defaults, override, categories] = await Promise.all([
     user.get(),
     user.collection('private').doc('settings').get(),
     devices.where('uid', '==', uid).get(),
     db.doc('config/delivery').get(),
     user.collection('private').doc('policy').get(),
+    user.collection('private').doc('mobileAlerts').get(),
   ]);
-  if (!person.data()?.active || !allowsPush(type, prefs.data(), defaults.data(), override.data()))
+  if (!person.data()?.active || !allowsPush(type, prefs.data(), defaults.data(), override.data(), categories.data()))
     return;
   if (devicesForUser.empty || expires <= Date.now()) return;
   const data = await buildAlert({ ...person.data(), id: uid });
@@ -162,22 +176,26 @@ export const mobileCallPush = onDocumentCreated(
   { ...opts, document: 'meetings/{id}', retry: true },
   async (event) => {
     const room = (await event.data.ref.get()).data();
-    if (!room?.instant || room.ended || !Array.isArray(room.invited)) return;
-    const expires = Math.min(room.end ?? Infinity, room.start + 60000);
+    if (!room || room.cancelled || room.ended || !Array.isArray(room.invited)) return;
+    const expires = room.instant
+      ? Math.min(room.end ?? Infinity, room.start + 60000)
+      : Math.min(room.start, room.created + 3600000);
     if (expires <= Date.now()) return;
     const recipients = [...new Set(room.invited)].filter(
       (uid) => uid !== room.host && !room.removed?.includes(uid),
     );
     const hostName = room.host && (await member(room.host).get()).get('name');
     const data = {
-      ...callAlert(room, hostName),
-      kind: 'call',
+      ...(room.instant ? callAlert(room, hostName) : {
+        title: room.title, body: (hostName || 'A teammate') + ' invited you to a scheduled meeting.',
+      }),
+      kind: room.instant ? 'call' : 'meeting',
       target: event.params.id,
-      tag: 'call-' + event.params.id,
+      tag: (room.instant ? 'call-' : 'meeting-') + event.params.id,
     };
     for (let i = 0; i < recipients.length; i += 12)
       await Promise.all(
-        recipients.slice(i, i + 12).map((uid) => deliver(uid, 'call', expires, () => data)),
+        recipients.slice(i, i + 12).map((uid) => deliver(uid, room.instant ? 'meeting_call' : 'meeting_reminder', expires, () => data)),
       );
   },
 );
